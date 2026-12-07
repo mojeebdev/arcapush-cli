@@ -24,13 +24,16 @@ Usage:
   arcapush ship "What you shipped" [--link URL] [--listing TYPE:ID] [--dry-run] [--yes] [--json]
                                   Post an update to the listing's public ship log
   arcapush open                   Open the linked listing
+  arcapush feature [--listing TYPE:ID] [--package featured|launch] [--no-browser] [--json]
+                                  Get a listing featured: show your listings and packages,
+                                  then open checkout (card or USDC) in your browser
   arcapush mcp                    Bridge stdio to hosted MCP (run mcp-login first)
   arcapush mcp --local [--project-dir DIR] Use local tools and optional local media
   arcapush mcp-login              Connect hosted MCP through browser OAuth
   arcapush mcp-logout             Revoke hosted MCP OAuth credentials
   arcapush mcp-config             Print MCP host configuration
 
-Options: --json --input FILE --type TYPE --project-dir DIR --link URL --listing TYPE:ID --dry-run --yes --ascii --no-browser
+Options: --json --input FILE --type TYPE --project-dir DIR --link URL --listing TYPE:ID --package KEY --dry-run --yes --ascii --no-browser
 Node.js 22+. Sign in once before using an AI agent.
 Metadata detection reads package.json, README, git remote and logo paths locally.
 Review fields before submission. Source files are not uploaded.
@@ -39,7 +42,7 @@ Review fields before submission. Source files are not uploaded.
 type Flags = Record<string, string | boolean>;
 export function args(argv: string[]): { command: string; flags: Flags; text?: string } {
   let command = ''; let text: string | undefined; const flags: Flags = {};
-  const values = new Set(['input', 'type', 'project-dir', 'link', 'listing']);
+  const values = new Set(['input', 'type', 'project-dir', 'link', 'listing', 'package']);
   const booleans = new Set(['json', 'yes', 'dry-run', 'ascii', 'no-browser', 'help', 'version', 'local']);
   for (let i = 0; i < argv.length; i++) {
     const part = argv[i];
@@ -229,6 +232,53 @@ async function ship(text: string | undefined, flags: Flags): Promise<void> {
   print({ success: true, ...result }, json, [result.duplicate ? 'Already posted.' : 'Posted.', String(result.url || '')]);
 }
 
+/** Package keys as the server names them, plus the short names people type. */
+const PACKAGE_ALIASES: Record<string, string> = { featured: 'banner_spotlight', banner_spotlight: 'banner_spotlight', launch: 'launch_campaign', launch_campaign: 'launch_campaign' };
+
+/**
+ * Lists the account's listings that can be featured and the packages on sale, then opens the
+ * dashboard checkout for one. Payment happens in the browser (card or USDC, whichever the site
+ * offers): the CLI never holds a wallet or card details. AI agents can pay in USDC through the
+ * MCP tool arcapush_get_featured instead.
+ */
+async function feature(flags: Flags): Promise<void> {
+  const json = Boolean(flags.json);
+  const data = await request('/api/v1/cli/featured');
+  const listings = (Array.isArray(data.listings) ? data.listings : []) as Array<{ type: string; id: string; name: string }>;
+  const packages = (Array.isArray(data.packages) ? data.packages : []) as Array<{ key: string; name: string; priceUsd: number; days: number }>;
+  let packageKey: string | undefined;
+  if (typeof flags.package === 'string') {
+    packageKey = PACKAGE_ALIASES[flags.package.toLowerCase()];
+    if (!packageKey || !packages.some(p => p.key === packageKey)) throw new Error('--package must be one of: featured, launch.');
+  }
+  let chosen: { type: string; id: string } | undefined;
+  if (typeof flags.listing === 'string') {
+    const match = /^(product|agent|hackathon):([A-Za-z0-9_-]{1,128})$/.exec(flags.listing);
+    if (!match) throw new Error('--listing must be TYPE:ID, e.g. product:clx123.');
+    chosen = { type: match[1], id: match[2] };
+  } else {
+    const linked = readLinkedProduct();
+    if (linked) chosen = { type: linked.type, id: linked.productId };
+  }
+  if (chosen && !listings.some(l => l.type === chosen!.type && l.id === chosen!.id)) {
+    if (typeof flags.listing === 'string') throw new Error('That listing is not one you can feature. Run arcapush feature to see your listings.');
+    chosen = undefined;
+  }
+  const query = packageKey ? `?package=${packageKey}` : '';
+  const checkoutUrl = chosen ? `${apiBase()}/dashboard/projects/${chosen.type}/${encodeURIComponent(chosen.id)}/boost${query}` : `${apiBase()}/dashboard/boost${query}`;
+  const terms = (data.terms as { url?: string } | undefined)?.url ?? `${apiBase()}/featured-terms`;
+  print({ listings, packages, checkoutUrl, terms }, json, [
+    'Packages:',
+    ...packages.map(p => `  ${p.name}: $${p.priceUsd}, ${p.days} days (--package ${p.key === 'launch_campaign' ? 'launch' : 'featured'})`),
+    listings.length ? 'Your listings:' : 'No listings can be featured yet. A listing needs a live website link.',
+    ...listings.map(l => `  ${l.type}:${l.id}  ${l.name}`),
+    `Checkout: ${checkoutUrl}`,
+    `Terms: ${terms}`,
+    'Every placement is labelled Sponsored and promises no traffic, clicks or sales. You choose how to pay on the checkout page.',
+  ]);
+  if (!json && !flags['no-browser'] && listings.length && process.stdout.isTTY) { try { openUrl(checkoutUrl); } catch { /* URL already printed. */ } }
+}
+
 export async function main(argv = process.argv.slice(2)): Promise<void> {
   const { command, flags, text } = args(argv);
   const json = Boolean(flags.json);
@@ -253,6 +303,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
   if (command === 'status') return status(json);
   if (command === 'update') return update(flags);
   if (command === 'ship') return ship(text, flags);
+  if (command === 'feature') return feature(flags);
   if (command === 'open') {
     const linked = readLinkedProduct();
     const result = linked ? await getListing(linked.type, linked.productId) : {};

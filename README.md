@@ -33,7 +33,7 @@ To run the current stable version without a global install:
 npx --yes @blindspotlab/arcapush@latest
 ```
 
-This package release is **0.3.0**. The CLI and website have separate version numbers.
+This package release is **0.4.0**. The CLI and website have separate version numbers.
 
 ### Still seeing the old menu?
 
@@ -96,6 +96,7 @@ Use relative paths inside your project, such as `public/logo.png`. Local uploads
 | `arcapush open` | Open the linked listing, or your dashboard if none is linked |
 | `arcapush update --input update.json --yes` | Apply reviewed changes to a linked product |
 | `arcapush ship "Shipped dark mode." [--link URL] [--listing TYPE:ID]` | Post an update (at most 500 characters) to the public ship log of a published listing you own. Validates first and asks before posting; `--dry-run` posts nothing, `--yes` skips the prompt |
+| `arcapush feature [--listing TYPE:ID] [--package featured\|launch]` | Get a listing featured: shows your listings and the packages on sale, then opens checkout in your browser. You pay there (card or USDC); the CLI never holds a wallet or card. Every placement is labelled Sponsored and promises no traffic, clicks or sales |
 | `arcapush schema --json` | Read current submission fields and categories |
 | `arcapush mcp-config` | Print hosted MCP URL configuration |
 | `arcapush mcp-login` | Authorize the remote stdio bridge |
