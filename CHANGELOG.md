@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0 — 2026-12-07
+
+### Added
+
+- `arcapush boost` lists the listings you can feature and the packages on sale (7-day Featured and Launch), then opens the dashboard checkout for the linked listing or `--listing TYPE:ID`, preselecting `--package featured|launch`. Payment happens in the browser; the CLI never holds a wallet or card details. `--no-browser` and `--json` print the checkout URL only. Uses the server endpoint `/api/v1/cli/boost`.
+- The local MCP server (`arcapush mcp --local`) gains `arcapush_boost`, matching the hosted server: `list`, `prepare` (the exact purchase and x402 payment requirements, nothing bought) and `purchase` (USDC on Base, only after the person approves the exact purchase and accepts the featured placement terms). The hosted MCP, used by default through `arcapush mcp`, already offers this tool.
+
 ## 0.3.0 — 2026-11-17
 
 ### Added

@@ -31,6 +31,13 @@ const server = createServer(async (req, res) => {
     if (body.action === 'validate') return res.end(JSON.stringify({ success: true, valid: true, review: { type: body.type, id: body.id, listing: 'Test build', body: body.body, link: body.link ?? null } }));
     res.statusCode = 201; return res.end(JSON.stringify({ success: true, id: 'post-1', duplicate: false, url: 'https://arcapush.com/test-build' }));
   }
+  if (req.url === '/api/v1/cli/boost') {
+    if (req.method === 'GET') return res.end(JSON.stringify({ listings: [{ type: 'agent', id: 'abc_123', name: 'Test build', tagline: 'x' }], packages: [{ key: 'banner_spotlight', name: 'Featured', priceUsd: 49, days: 7 }, { key: 'launch_campaign', name: 'Launch', priceUsd: 149, days: 7 }], payment: { methods: ['usdc'] }, terms: { url: 'https://arcapush.com/featured-terms', version: '1' } }));
+    const paymentRequired = { x402Version: 2, accepts: [{ scheme: 'exact', network: 'eip155:8453', amount: '49000000' }] };
+    if (body.action === 'prepare') { res.statusCode = 402; return res.end(JSON.stringify({ review: { listing: 'Test build', package: 'Featured', priceUsd: 49 }, paymentRequired })); }
+    if (!body.payment) { res.statusCode = 402; return res.end(JSON.stringify({ paymentRequired })); }
+    res.statusCode = 201; return res.end(JSON.stringify({ success: true, campaignId: 'camp-1', settlement: { transaction: '0xabc', network: 'eip155:8453' } }));
+  }
   if (body?.action === 'validate') return res.end(JSON.stringify({ valid: true, contextId: body.contextId }));
   if (body?.action === 'submit') return res.end(JSON.stringify({ success: true, id: 'test-id', slug: 'test-build', type: body.type, status: body.type === 'product' ? 'pending_review' : 'published', href: '/test-build', message: 'Received.' }));
   return res.end(JSON.stringify({ success: true, name: 'Test build', status: 'published', url: 'https://arcapush.com/test-build' }));
@@ -129,7 +136,7 @@ test('MCP performs a real stdio handshake and prepare/approve/submit flow', asyn
   const client = new Client({ name: 'arcapush-test', version: '1.0.0' });
   try {
     await client.connect(transport);
-    const list = await client.listTools(); assert.equal(list.tools.length, 5);
+    const list = await client.listTools(); assert.equal(list.tools.length, 6);
     assert.equal(list.tools.find(x => x.name === 'arcapush_submit').annotations.readOnlyHint, false);
     const reviewResult = await client.callTool({ name: 'arcapush_prepare_submission', arguments: input('agent') });
     assert.ok(!reviewResult.isError, JSON.stringify(reviewResult));
@@ -215,4 +222,45 @@ test('ship validates first, needs approval, and posts exactly the reviewed text'
   assert.equal((await run(['ship', 'x'.repeat(501), '--listing', 'agent:abc_123', '--yes', '--json'])).code, 1);
   assert.equal((await run(['ship', 'ok', '--listing', 'nope', '--yes', '--json'])).code, 1);
   assert.equal((await run(['ship', 'ok', '--listing', 'agent:abc', '--link', 'http://insecure.test', '--yes', '--json'])).code, 1);
+});
+test('boost lists packages and listings and builds the checkout URL without buying anything', async () => {
+  const before = calls.length;
+  const out = await run(['boost', '--listing', 'agent:abc_123', '--package', 'launch', '--json']);
+  assert.equal(out.code, 0, out.stderr);
+  const data = JSON.parse(out.stdout);
+  assert.equal(data.packages.length, 2);
+  assert.equal(data.checkoutUrl, `${base}/dashboard/projects/agent/abc_123/boost?package=launch_campaign`);
+  assert.equal(data.terms, 'https://arcapush.com/featured-terms');
+  assert.ok(calls.slice(before).every(call => call.method === 'GET'));
+  const general = JSON.parse((await run(['boost', '--json'])).stdout);
+  assert.equal(general.checkoutUrl, `${base}/dashboard/boost`);
+  assert.equal((await run(['boost', '--package', 'gold', '--json'])).code, 1);
+  assert.equal((await run(['boost', '--listing', 'agent:not_mine', '--json'])).code, 1);
+  assert.equal((await run(['boost', '--listing', 'nope', '--json'])).code, 1);
+});
+test('MCP boost prepares without paying and purchases only with approval, acceptance and payment', async () => {
+  const client = new Client({ name: 'arcapush-test', version: '1.0.0' });
+  try {
+    await client.connect(new StdioClientTransport({ command: process.execPath, args: [cli, 'mcp', '--local'], env, stderr: 'pipe' }));
+    const listed = await client.callTool({ name: 'arcapush_boost', arguments: { action: 'list' } });
+    assert.ok(!listed.isError); assert.equal(JSON.parse(listed.content[0].text).packages[0].key, 'banner_spotlight');
+    const prepared = await client.callTool({ name: 'arcapush_boost', arguments: { action: 'prepare', listingType: 'agent', listingId: 'abc_123', packageKey: 'banner_spotlight' } });
+    assert.equal(prepared.isError, true);
+    assert.equal(prepared.structuredContent.x402Version, 2);
+    assert.equal(prepared.structuredContent.review.priceUsd, 49);
+    const { confirmationId } = prepared.structuredContent;
+    const acceptance = { role: 'Founder', termsAccepted: true, adultConfirmed: true, authorityConfirmed: true };
+    const before = calls.length;
+    assert.equal((await client.callTool({ name: 'arcapush_boost', arguments: { action: 'purchase', confirmationId } })).isError, true);
+    assert.equal((await client.callTool({ name: 'arcapush_boost', arguments: { action: 'purchase', confirmationId, confirmed: true } })).isError, true);
+    assert.equal(calls.length, before);
+    const unpaid = await client.callTool({ name: 'arcapush_boost', arguments: { action: 'purchase', confirmationId, confirmed: true, acceptance } });
+    assert.equal(unpaid.isError, true); assert.equal(unpaid.structuredContent.x402Version, 2);
+    const paid = await client.callTool({ name: 'arcapush_boost', arguments: { action: 'purchase', confirmationId, confirmed: true, acceptance, payment: { x402Version: 2, payload: { signature: '0x1' } } } });
+    assert.ok(!paid.isError, JSON.stringify(paid));
+    assert.equal(JSON.parse(paid.content[0].text).campaignId, 'camp-1');
+    const sent = calls.at(-1);
+    assert.equal(sent.body.action, 'purchase'); assert.equal(sent.body.packageKey, 'banner_spotlight'); assert.deepEqual(sent.body.acceptance, acceptance);
+    assert.equal((await client.callTool({ name: 'arcapush_boost', arguments: { action: 'purchase', confirmationId, confirmed: true, acceptance } })).isError, true);
+  } finally { await client.close(); }
 });
