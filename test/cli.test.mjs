@@ -223,20 +223,20 @@ test('ship validates first, needs approval, and posts exactly the reviewed text'
   assert.equal((await run(['ship', 'ok', '--listing', 'nope', '--yes', '--json'])).code, 1);
   assert.equal((await run(['ship', 'ok', '--listing', 'agent:abc', '--link', 'http://insecure.test', '--yes', '--json'])).code, 1);
 });
-test('boost lists packages and listings and builds the checkout URL without buying anything', async () => {
+test('feature lists packages and listings and builds the checkout URL without buying anything', async () => {
   const before = calls.length;
-  const out = await run(['boost', '--listing', 'agent:abc_123', '--package', 'launch', '--json']);
+  const out = await run(['feature', '--listing', 'agent:abc_123', '--package', 'launch', '--json']);
   assert.equal(out.code, 0, out.stderr);
   const data = JSON.parse(out.stdout);
   assert.equal(data.packages.length, 2);
   assert.equal(data.checkoutUrl, `${base}/dashboard/projects/agent/abc_123/boost?package=launch_campaign`);
   assert.equal(data.terms, 'https://arcapush.com/featured-terms');
   assert.ok(calls.slice(before).every(call => call.method === 'GET'));
-  const general = JSON.parse((await run(['boost', '--json'])).stdout);
+  const general = JSON.parse((await run(['feature', '--json'])).stdout);
   assert.equal(general.checkoutUrl, `${base}/dashboard/boost`);
-  assert.equal((await run(['boost', '--package', 'gold', '--json'])).code, 1);
-  assert.equal((await run(['boost', '--listing', 'agent:not_mine', '--json'])).code, 1);
-  assert.equal((await run(['boost', '--listing', 'nope', '--json'])).code, 1);
+  assert.equal((await run(['feature', '--package', 'gold', '--json'])).code, 1);
+  assert.equal((await run(['feature', '--listing', 'agent:not_mine', '--json'])).code, 1);
+  assert.equal((await run(['feature', '--listing', 'nope', '--json'])).code, 1);
 });
 test('MCP boost prepares without paying and purchases only with approval, acceptance and payment', async () => {
   const client = new Client({ name: 'arcapush-test', version: '1.0.0' });

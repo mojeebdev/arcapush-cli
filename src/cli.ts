@@ -24,7 +24,7 @@ Usage:
   arcapush ship "What you shipped" [--link URL] [--listing TYPE:ID] [--dry-run] [--yes] [--json]
                                   Post an update to the listing's public ship log
   arcapush open                   Open the linked listing
-  arcapush boost [--listing TYPE:ID] [--package featured|launch] [--no-browser] [--json]
+  arcapush feature [--listing TYPE:ID] [--package featured|launch] [--no-browser] [--json]
                                   Get a listing featured: show your listings and packages,
                                   then open checkout (card or USDC) in your browser
   arcapush mcp                    Bridge stdio to hosted MCP (run mcp-login first)
@@ -241,7 +241,7 @@ const PACKAGE_ALIASES: Record<string, string> = { featured: 'banner_spotlight', 
  * offers): the CLI never holds a wallet or card details. AI agents can pay in USDC through the
  * MCP tool arcapush_boost instead.
  */
-async function boost(flags: Flags): Promise<void> {
+async function feature(flags: Flags): Promise<void> {
   const json = Boolean(flags.json);
   const data = await request('/api/v1/cli/boost');
   const listings = (Array.isArray(data.listings) ? data.listings : []) as Array<{ type: string; id: string; name: string }>;
@@ -261,7 +261,7 @@ async function boost(flags: Flags): Promise<void> {
     if (linked) chosen = { type: linked.type, id: linked.productId };
   }
   if (chosen && !listings.some(l => l.type === chosen!.type && l.id === chosen!.id)) {
-    if (typeof flags.listing === 'string') throw new Error('That listing is not one you can feature. Run arcapush boost to see your listings.');
+    if (typeof flags.listing === 'string') throw new Error('That listing is not one you can feature. Run arcapush feature to see your listings.');
     chosen = undefined;
   }
   const query = packageKey ? `?package=${packageKey}` : '';
@@ -303,7 +303,7 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
   if (command === 'status') return status(json);
   if (command === 'update') return update(flags);
   if (command === 'ship') return ship(text, flags);
-  if (command === 'boost') return boost(flags);
+  if (command === 'feature') return feature(flags);
   if (command === 'open') {
     const linked = readLinkedProduct();
     const result = linked ? await getListing(linked.type, linked.productId) : {};
