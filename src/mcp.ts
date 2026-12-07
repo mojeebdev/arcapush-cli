@@ -81,9 +81,11 @@ export function createMcpServer(projectDir?: string): McpServer {
   const boosts = new Map<string, { input: Payload; binding: string; expires: number }>();
   server.registerTool('arcapush_boost', {
     title: 'Get a listing featured (paid)',
-    description: 'Buy a 7-day Featured or Launch for a listing the connected account owns, paid in USDC on Base with x402. action "list" shows listings and packages; "prepare" returns the exact purchase and payment requirements without buying anything; "purchase" pays, ONLY after the human explicitly approved that exact purchase and accepted the featured placement terms. Require host confirmation.',
+    description: 'Buy a 7-day Featured or Launch for a listing the connected account owns. paymentMethod "usdc" (default) pays in USDC on Base with x402; "card" returns a secure checkout link the person opens to pay by card, Apple Pay or Google Pay themselves (never enter card details for them). action "list" shows listings, packages and the ways to pay; "prepare" returns the exact purchase without buying anything; "purchase" pays or opens the card checkout, ONLY after the human explicitly approved that exact purchase and accepted the featured placement terms; "status" checks a campaign by its reference (use it to see when a card payment has gone through). Require host confirmation.',
     inputSchema: {
-      action: z.enum(['list', 'prepare', 'purchase']),
+      action: z.enum(['list', 'prepare', 'purchase', 'status']),
+      paymentMethod: z.enum(['usdc', 'card']).optional(),
+      reference: z.string().regex(/^LC-[A-Za-z0-9-]{1,60}$/).optional(),
       listingType: typeSchema.optional(),
       listingId: z.string().min(1).max(128).optional(),
       packageKey: z.enum(['banner_spotlight', 'launch_campaign']).optional(),
@@ -98,14 +100,20 @@ export function createMcpServer(projectDir?: string): McpServer {
   }, async (args, extra) => {
     try {
       if (args.action === 'list') return response(await request('/api/v1/cli/boost'));
+      if (args.action === 'status') {
+        if (!args.reference) throw new Error('status needs the campaign reference (LC-…) returned by purchase.');
+        return response(await request(`/api/v1/cli/boost?reference=${encodeURIComponent(args.reference)}`));
+      }
       for (const [key, value] of boosts) if (value.expires < Date.now()) boosts.delete(key);
       if (args.action === 'prepare') {
         if (!args.listingType || !args.listingId || !args.packageKey) throw new Error('listingType, listingId and packageKey are required.');
         if (boosts.size >= 20) throw new Error('Too many prepared purchases. Finish one or restart the MCP session.');
-        const input: Payload = { listingType: args.listingType, listingId: args.listingId, packageKey: args.packageKey, bannerDesign: args.bannerDesign ?? false, ...(args.creative ? { creative: args.creative } : {}) };
+        const input: Payload = { listingType: args.listingType, listingId: args.listingId, packageKey: args.packageKey, bannerDesign: args.bannerDesign ?? false, paymentMethod: args.paymentMethod ?? 'usdc', ...(args.creative ? { creative: args.creative } : {}) };
         const prepared = await allowing402(() => request('/api/v1/cli/boost', 'POST', { ...input, action: 'prepare' }));
         const confirmationId = randomUUID();
         boosts.set(confirmationId, { input, binding: credentialBinding(), expires: Date.now() + 30 * 60 * 1000 });
+        // Card: nothing to sign, so an ordinary result.
+        if (input.paymentMethod === 'card') return response({ review: prepared.review, confirmationId, next: prepared.next });
         const paymentRequired = (prepared.paymentRequired ?? {}) as Payload;
         const value = { ...paymentRequired, review: prepared.review, confirmationId, next: 'Show this exact purchase and price to the user with the terms link. Pay and call purchase only after explicit approval.' };
         // A 402: x402 MCP clients read PaymentRequired from structuredContent of an error result.
@@ -116,6 +124,12 @@ export function createMcpServer(projectDir?: string): McpServer {
       const pending = boosts.get(args.confirmationId);
       if (!pending || pending.expires < Date.now()) throw new Error('Review expired or unavailable. Prepare the purchase again and request approval.');
       if (pending.binding !== credentialBinding()) throw new Error('Account or API changed. Prepare and review again.');
+      if (pending.input.paymentMethod === 'card') {
+        // Opens the hosted card checkout; the person pays there. No payment payload is sent.
+        const opened = await request('/api/v1/cli/boost', 'POST', { ...pending.input, acceptance: args.acceptance, action: 'purchase' });
+        boosts.delete(args.confirmationId);
+        return response(opened);
+      }
       const payment = (extra?._meta as Record<string, unknown> | undefined)?.['x402/payment'] ?? args.payment;
       const purchased = await allowing402(() => request('/api/v1/cli/boost', 'POST', { ...pending.input, acceptance: args.acceptance, payment, action: 'purchase' }));
       if (purchased.__status === 402) {
