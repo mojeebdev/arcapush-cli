@@ -5,7 +5,7 @@
 ### Added
 
 - `arcapush feature` lists the listings you can feature and the packages on sale (7-day Featured and Launch), then opens the dashboard checkout for the linked listing or `--listing TYPE:ID`, preselecting `--package featured|launch`. Payment happens in the browser; the CLI never holds a wallet or card details. `--no-browser` and `--json` print the checkout URL only.
-- The local MCP server (`arcapush mcp --local`) gains `arcapush_boost`, matching the hosted server: `list`, `prepare` (the exact purchase, nothing bought) and `purchase` (only after the person approves the exact purchase and accepts the featured placement terms). `paymentMethod` `usdc` (default) pays in USDC on Base with x402; `card` returns a checkout link the person opens to pay by card themselves. `status` checks a campaign by its reference. The hosted MCP, used by default through `arcapush mcp`, offers the same tool once the website's matching change is deployed.
+- The local MCP server (`arcapush mcp --local`) gains `arcapush_get_featured`, matching the hosted server: `list`, `prepare` (the exact purchase, nothing bought) and `purchase` (only after the person approves the exact purchase and accepts the featured placement terms). `paymentMethod` `usdc` (default) pays in USDC on Base with x402; `card` returns a checkout link the person opens to pay by card themselves. `status` checks a campaign by its reference. The hosted MCP, used by default through `arcapush mcp`, offers the same tool once the website's matching change is deployed.
 
 ## 0.3.0 — 2026-11-17
 

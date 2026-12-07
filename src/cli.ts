@@ -239,11 +239,11 @@ const PACKAGE_ALIASES: Record<string, string> = { featured: 'banner_spotlight', 
  * Lists the account's listings that can be featured and the packages on sale, then opens the
  * dashboard checkout for one. Payment happens in the browser (card or USDC, whichever the site
  * offers): the CLI never holds a wallet or card details. AI agents can pay in USDC through the
- * MCP tool arcapush_boost instead.
+ * MCP tool arcapush_get_featured instead.
  */
 async function feature(flags: Flags): Promise<void> {
   const json = Boolean(flags.json);
-  const data = await request('/api/v1/cli/boost');
+  const data = await request('/api/v1/cli/featured');
   const listings = (Array.isArray(data.listings) ? data.listings : []) as Array<{ type: string; id: string; name: string }>;
   const packages = (Array.isArray(data.packages) ? data.packages : []) as Array<{ key: string; name: string; priceUsd: number; days: number }>;
   let packageKey: string | undefined;
