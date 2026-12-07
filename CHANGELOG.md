@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.1 — 2026-12-07
+
+### Changed
+
+- Dependency updates: `@modelcontextprotocol/sdk` ^1.32.2 and `zod` ^4.6.7. No change to commands or MCP tools.
+
 ## 0.4.0 — 2026-12-07
 
 ### Added
