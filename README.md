@@ -2,7 +2,7 @@
 
 **Good products deserve to be discovered.**
 
-[Arcapush](https://arcapush.com) is the public registry for what independent builders ship. Get your product, AI agent or hackathon build onto it from your terminal. Follow the guided onboarding, submit a reviewed JSON file, or connect an MCP-compatible AI assistant.
+[Arcapush](https://arcapush.com) is discovery and distribution infrastructure for independent builders. List your product, AI agent or hackathon build from your terminal. Follow the guided onboarding, submit a reviewed JSON file, or connect an MCP-compatible AI assistant.
 
 [Website](https://arcapush.com) · [Documentation](https://docs.arcapush.com) · [Latest release](https://github.com/mojeebdev/arcapush-cli/releases/latest) · [npm](https://www.npmjs.com/package/@blindspotlab/arcapush)
 
