@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.4.2 — 2026-12-28
+
+Documentation release. No change to commands or tools.
+
+### Changed
+
+- The README leads with what a listing gets and which way to list fits you, adds Claude Code setup and agent tokens, and lists every MCP tool with where it is available (hosted, local or both).
+- The package description names products and AI agents. Hackathon builds are still accepted by every command.
+- The remote MCP guide says the hosted server is live, instead of describing it as waiting for deployment.
+
+### Added
+
+- `server.json` and a manual workflow that publish the hosted server to the official MCP Registry as `io.github.mojeebdev/arcapush`.
+
 ## 0.4.1 — 2026-12-07
 
 ### Changed

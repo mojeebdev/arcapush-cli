@@ -1,7 +1,7 @@
 {
   "name": "@blindspotlab/arcapush",
-  "version": "0.4.1",
-  "description": "Submit products, AI agents and hackathon builds to Arcapush from your terminal or MCP client.",
+  "version": "0.4.2",
+  "description": "List products and AI agents on Arcapush from your terminal, or let an AI assistant do it over MCP with your approval.",
   "license": "Apache-2.0",
   "publishConfig": {
     "access": "public",
