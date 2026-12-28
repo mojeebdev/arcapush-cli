@@ -1,0 +1,50 @@
+name: Publish to the official MCP Registry
+# Publishes server.json (the hosted server at https://mcp.arcapush.com/mcp) to
+# https://registry.modelcontextprotocol.io as io.github.mojeebdev/arcapush.
+#
+# Runs only when a maintainer starts it: Actions -> this workflow -> Run
+# workflow. No secret or login is needed: GitHub proves to the registry that the
+# run belongs to a mojeebdev repository (OIDC), which is what allows the name.
+#
+# A published version cannot be changed. To update the entry, raise "version" in
+# server.json, merge, then run this again.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: publish-mcp
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      MCP_PUBLISHER_VERSION: v1.8.21
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install cosign
+        uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+      - name: Download and verify mcp-publisher
+        run: |
+          set -euo pipefail
+          archive="mcp-publisher_linux_amd64.tar.gz"
+          base="https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}"
+          curl --fail --location --silent --show-error --output "$archive" "$base/$archive"
+          curl --fail --location --silent --show-error --output "$archive.sigstore.json" "$base/$archive.sigstore.json"
+          cosign verify-blob \
+            --bundle "$archive.sigstore.json" \
+            --certificate-identity "https://github.com/modelcontextprotocol/registry/.github/workflows/release.yml@refs/tags/${MCP_PUBLISHER_VERSION}" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+            "$archive"
+          tar xzf "$archive" mcp-publisher
+      - name: Check that the hosted server answers
+        run: |
+          status=$(curl --silent --output /dev/null --write-out '%{http_code}' --max-time 20 -X POST https://mcp.arcapush.com/mcp -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' -d '{"jsonrpc":"2.0","id":1,"method":"ping"}')
+          echo "https://mcp.arcapush.com/mcp answered $status (401 is right: it asks for sign-in)"
+          [ "$status" = "401" ]
+      - run: ./mcp-publisher validate
+      - run: ./mcp-publisher login github-oidc
+      - run: ./mcp-publisher publish

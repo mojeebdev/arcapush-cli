@@ -2,9 +2,27 @@
 
 **Good products deserve to be discovered.**
 
-[Arcapush](https://arcapush.com) is discovery and distribution infrastructure for independent builders. List your product, AI agent or hackathon build from your terminal. Follow the guided onboarding, submit a reviewed JSON file, or connect an MCP-compatible AI assistant.
+[Arcapush](https://arcapush.com) is discovery and distribution infrastructure for independent builders. Give what you shipped a permanent page that people, search engines and AI assistants can find. List it from your terminal, or let an AI assistant prepare it over MCP while you approve every write.
 
-[Website](https://arcapush.com) · [Documentation](https://docs.arcapush.com) · [Latest release](https://github.com/mojeebdev/arcapush-cli/releases/latest) · [npm](https://www.npmjs.com/package/@blindspotlab/arcapush)
+[Website](https://arcapush.com) · [Documentation](https://docs.arcapush.com) · [Pricing](https://arcapush.com/pricing) · [Latest release](https://github.com/mojeebdev/arcapush-cli/releases/latest) · [npm](https://www.npmjs.com/package/@blindspotlab/arcapush)
+
+## What a listing gets
+
+- A permanent public page with structured data and a Genesis number that never changes.
+- A Markdown copy of that page for AI assistants, and an entry in [llms.txt](https://arcapush.com/llms.txt).
+- A place in the [Registry](https://arcapush.com/registry) and in the [open registry](https://github.com/mojeebdev/arcapush-registry), published as Markdown under CC BY 4.0.
+- View counts in your dashboard, and a badge for your site or README.
+
+Listing is free for up to three builds. Arcapush does not promise search indexing, rankings, traffic or AI citations.
+
+## Pick how you want to list
+
+| You want to | Use |
+| --- | --- |
+| Let Claude, ChatGPT, Cursor or another assistant do it with you | The [hosted MCP server](#use-with-an-ai-assistant): `https://mcp.arcapush.com/mcp`. Nothing to install |
+| Stay in the terminal | The [CLI](#install-and-open): `npx --yes @blindspotlab/arcapush@latest` |
+| Upload images and videos from your project through an assistant | The [local MCP server](#local-project-media) |
+| Use a form | [arcapush.com/submit](https://arcapush.com/submit) |
 
 ## Install and open
 
@@ -33,7 +51,7 @@ To run the current stable version without a global install:
 npx --yes @blindspotlab/arcapush@latest
 ```
 
-This package release is **0.4.1**. The CLI and website have separate version numbers.
+This package release is **0.4.2**. The CLI and website have separate version numbers.
 
 ### Still seeing the old menu?
 
@@ -71,7 +89,7 @@ arcapush submit --type hackathon
 
 The wizard guides you through the name, description, category, links, media and builder details. AI agents can also include optional passport information. It suggests metadata from your local package, README and git remote; review and edit those suggestions before confirming.
 
-- Submit products, AI agents and hackathon builds.
+- Submit products and AI agents. Hackathon builds are accepted too.
 - Add media through public links or local files.
 - Save and resume a local draft in `.arcapush-submission.json`.
 - Review the full submission before sending it.
@@ -91,7 +109,7 @@ Use relative paths inside your project, such as `public/logo.png`. Local uploads
 | --- | --- |
 | `arcapush` | Open the guided menu |
 | `arcapush login` | Connect your account |
-| `arcapush submit` | Submit a product, agent or hackathon build |
+| `arcapush submit` | Submit a product, AI agent or hackathon build |
 | `arcapush status` | Check the listing linked to this directory |
 | `arcapush open` | Open the linked listing, or your dashboard if none is linked |
 | `arcapush update --input update.json --yes` | Apply reviewed changes to a linked product |
@@ -105,11 +123,11 @@ Use relative paths inside your project, such as `public/logo.png`. Local uploads
 | `arcapush --help` | Show commands and options |
 | `arcapush --version` | Show the installed version |
 
-The CLI saves a listing link in `arcapush.json`. Run status/update commands from that directory. CLI updates currently support products; edit agents and hackathon builds in the dashboard.
+The CLI saves a listing link in `arcapush.json`. Run status/update commands from that directory. `arcapush update` supports products. Edit an AI agent or a hackathon build in the dashboard, or through the hosted MCP tool `arcapush_edit_listing`.
 
 ## Use with an AI assistant
 
-The remote MCP service targets **https://mcp.arcapush.com/mcp**, using HTTPS Streamable HTTP and browser OAuth. It has been live since 21 October 2026. Maintainers re-run the live checks in the [remote MCP guide](docs/remote-mcp.md) before each CLI release.
+The hosted MCP server is **https://mcp.arcapush.com/mcp** (Streamable HTTP, browser OAuth), live since 21 October 2026. See the [remote MCP guide](docs/remote-mcp.md) for how it relates to the CLI.
 
 Browser clients do not need Node.js or the CLI. Add the URL through your client's custom MCP connection settings, select OAuth, then sign in and approve Arcapush access. Return to the connection page and choose whether the assistant may submit listings.
 
@@ -117,10 +135,28 @@ Browser clients do not need Node.js or the CLI. Add the URL through your client'
 | --- | --- |
 | ChatGPT web | Add a custom MCP app/server in settings where enabled for your plan or workspace. Enter the URL and choose OAuth. |
 | Claude web or Desktop | Settings → Connectors → Add custom connector. Enter the URL and connect. |
+| Claude Code | `claude mcp add --transport http arcapush https://mcp.arcapush.com/mcp`, then run `/mcp` to sign in. |
 | Cursor | Add the URL to your MCP configuration, then complete OAuth. |
 | Gemini CLI | `gemini mcp add --transport http arcapush https://mcp.arcapush.com/mcp`, then authenticate from `/mcp`. |
 | Gemini Enterprise | Use the custom MCP server connector with Streamable HTTP and OAuth, subject to administrator setup. |
 | Consumer Gemini web | Do not assume arbitrary custom MCP URLs are supported. Use a Google surface that explicitly supports remote MCP. |
+
+**Agents with no browser** (CI jobs, scheduled bots, servers): where your dashboard offers it, create an agent token at [Dashboard → CLI](https://arcapush.com/dashboard/cli) and send it as `Authorization: Bearer` to the same URL. Tokens expire, can be revoked at any time, and do not skip the approval steps. Keep them in a secret store, never in chat or in your repository.
+
+### Tools
+
+| Tool | What it does | Hosted | `--local` |
+| --- | --- | --- | --- |
+| `arcapush_submission_schema` | Reads the current fields and categories | Yes | Yes |
+| `arcapush_prepare_submission` | Validates a listing and returns the review. Publishes nothing | Yes | Yes |
+| `arcapush_submit` | Sends the exact review you approved | Yes | Yes |
+| `arcapush_submission_status` | Recovers a request that was interrupted | Yes | Yes |
+| `arcapush_listing_status` | Reads the status of a listing you own | Yes | Yes |
+| `arcapush_get_featured` | Paid: prepares, then buys a labelled placement after you approve it | Yes | Yes |
+| `arcapush_ship_update` | Prepares, then posts, a public ship-log update | Yes | No |
+| `arcapush_edit_listing` | Shows each change before and after, then saves it | Yes | No |
+
+There is no product search over MCP. To search Arcapush, send `GET https://arcapush.com/.well-known/search?q=your+words`; it answers in Markdown and needs no account.
 
 A URL-capable configuration such as Cursor's looks like:
 
@@ -222,6 +258,10 @@ Keep the same submission file and `contextId` when retrying a timeout so the ser
 - **Logout could not reach the server:** revoke the session from the dashboard. Also unset `ARCAPUSH_TOKEN` if you supplied one through your environment.
 
 Report reproducible problems in [GitHub Issues](https://github.com/mojeebdev/arcapush-cli/issues). Include the CLI version and error message, without tokens or personal data.
+
+## Stay in touch
+
+Follow [@arcapush](https://x.com/arcapush) and [@mojeebdev](https://x.com/mojeebdev) on X. If the CLI helped you ship, star this repository and the [open registry](https://github.com/mojeebdev/arcapush-registry).
 
 ## Contributing and licence
 

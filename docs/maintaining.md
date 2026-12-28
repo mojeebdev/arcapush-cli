@@ -81,3 +81,11 @@ Do not publish the same version locally and through CI. Do not reuse an old tag 
 For an identical already-published version whose npm tag needs repair, an authorized npm maintainer can run `npm dist-tag add @blindspotlab/arcapush@X.Y.Z latest`, then rerun CI. CI fails rather than silently presenting the wrong npm version as a stable GitHub release.
 
 The website uses independent versioning. Keep production credentials and authentication in their existing secure stores. Never commit token values.
+
+## Official MCP Registry
+
+`server.json` describes the hosted server for the [official MCP Registry](https://registry.modelcontextprotocol.io) as `io.github.mojeebdev/arcapush`. Its version is the Arcapush website's version, not the CLI's.
+
+To publish: merge the change to `main`, then open Actions → **Publish to the official MCP Registry** → **Run workflow**. It works from the GitHub website or mobile app and needs no secret. The run checks the hosted server, validates `server.json`, signs in through GitHub OIDC and publishes.
+
+Check the result at `https://registry.modelcontextprotocol.io/v0/servers?search=arcapush`. A published version cannot be edited: raise `version` in `server.json` and run it again.
