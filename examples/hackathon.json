@@ -7,6 +7,15 @@
     "ideaBehind": "Replace this with the idea behind the build and the constraint you built under.",
     "productUrl": "https://example.com",
     "founderX": "your_handle",
-    "media": []
+    "media": [
+      {
+        "mediaType": "LOGO",
+        "url": "https://example.com/logo.png"
+      },
+      {
+        "mediaType": "SCREENSHOT",
+        "url": "https://example.com/screenshot.png"
+      }
+    ]
   }
 }

@@ -31,6 +31,11 @@ The CLI talks only to the configured origin (default `https://arcapush.com`). It
 | `POST /api/v1/cli/media` | local media uploads | token |
 | `GET /api/v1/cli/listings/{type}/{id}` | `status`, `open`, MCP listing status | token |
 | `PATCH /api/v1/cli/products/{id}` | `update` (products only) | token |
+| `GET /api/v1/cli/listings` | `list`, MCP my listings | token |
+| `POST /api/v1/cli/listings/{type}/{id}/edit` (`action: validate` / `apply`) | `edit`, MCP edit | token |
+| `GET /api/v1/cli/search?q=` | `search`, MCP search | none |
+| `GET /api/v1/cli/agents` | MCP my agents | token |
+| `/api/v1/agents/*` | `agent`, MCP agent | the agent's own signature |
 
 Error responses are JSON `{ error, code? }`. The CLI shows the server's message; only a response without one falls back to a generic message. Codes you may see: `token_invalid`, `scope_missing`, `declaration_required`, `account_paused`, `not_eligible`.
 

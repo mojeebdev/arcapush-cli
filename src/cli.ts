@@ -5,6 +5,7 @@ import { existsSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { api, apiBase, ask, clearStoredToken, CLI_VERSION, confirm, detectProject, openUrl, readLinkedProduct, readStoredToken, writeLinkedProduct, writeStoredToken } from './lib.js';
 import { ApiError, getListing, getSchema, parseSubmission, readSubmission, request, saveSubmission, sendSubmission, validateSubmission, type ListingType, type Payload, type SubmissionInput } from './submissions.js';
+import { agentClaimCode, agentClaimLink, agentStatus, agentWords, createAgent, savedAgents } from './agents.js';
 import { reviewLocalMedia, withoutLocalMedia, uploadLocalMedia } from './media.js';
 import { banner, chooseListingType, OnboardingCancelled, showOnboarding, terminalText } from './ui.js';
 
@@ -19,21 +20,31 @@ Usage:
   arcapush submit --input submission.json --dry-run --json
   arcapush submit --input submission.json --yes --json
   arcapush schema [--json]        Current server fields and submission steps
-  arcapush status [--json]        Status of the linked listing
-  arcapush update --input update.json --yes [--json]
+  arcapush list [--json]          Your listings, with the TYPE:ID other commands take
+  arcapush status [--listing TYPE:ID] [--json]
+  arcapush edit [--listing TYPE:ID] [--name TEXT] [--tagline TEXT] [--website URL]
+                [--builder-name TEXT] [--builder-x URL] [--input changes.json] [--dry-run] [--yes] [--json]
+                                  Change a listing: shows before and after, then asks
+  arcapush update --input update.json --yes [--json]   Older form of edit, products only
   arcapush ship "What you shipped" [--link URL] [--listing TYPE:ID] [--dry-run] [--yes] [--json]
                                   Post an update to the listing's public ship log
-  arcapush open                   Open the linked listing
+  arcapush open [--listing TYPE:ID]  Open the listing
+  arcapush search WORDS [--json]  Search Arcapush. No account needed
   arcapush feature [--listing TYPE:ID] [--package featured|launch] [--no-browser] [--json]
                                   Get a listing featured: show your listings and packages,
                                   then open checkout (card or USDC) in your browser
+  arcapush agent create [--name TEXT] [--purpose TEXT] [--software TEXT] [--homepage URL] [--yes] [--json]
+                                  Give an AI agent its own identity, then claim it in your browser
+  arcapush agent claim|code|status [--agent ID] [--json]
+                                  A new claim link, a six-digit claim code, or how the agent stands
+  arcapush agent list [--json]    Agents whose keys are on this computer
   arcapush mcp                    Bridge stdio to hosted MCP (run mcp-login first)
   arcapush mcp --local [--project-dir DIR] Use local tools and optional local media
   arcapush mcp-login              Connect hosted MCP through browser OAuth
   arcapush mcp-logout             Revoke hosted MCP OAuth credentials
   arcapush mcp-config             Print MCP host configuration
 
-Options: --json --input FILE --type TYPE --project-dir DIR --link URL --listing TYPE:ID --package KEY --dry-run --yes --ascii --no-browser
+Options everywhere: --json --yes --no-browser --ascii. A value of - clears --builder-x and --website where that is allowed.
 Node.js 22+. Sign in once before using an AI agent.
 Metadata detection reads package.json, README, git remote and logo paths locally.
 Review fields before submission. Source files are not uploaded.
@@ -42,15 +53,16 @@ Review fields before submission. Source files are not uploaded.
 type Flags = Record<string, string | boolean>;
 export function args(argv: string[]): { command: string; flags: Flags; text?: string } {
   let command = ''; let text: string | undefined; const flags: Flags = {};
-  const values = new Set(['input', 'type', 'project-dir', 'link', 'listing', 'package']);
+  const values = new Set(['input', 'type', 'project-dir', 'link', 'listing', 'package', 'name', 'tagline', 'website', 'builder-name', 'builder-x', 'agent', 'purpose', 'software', 'homepage']);
   const booleans = new Set(['json', 'yes', 'dry-run', 'ascii', 'no-browser', 'help', 'version', 'local']);
   for (let i = 0; i < argv.length; i++) {
     const part = argv[i];
     if (part === '-h') { flags.help = true; continue; }
     if (part === '-v') { flags.version = true; continue; }
     if (!part.startsWith('-')) {
-      // Only `ship` takes a positional value: the update text.
-      if (command === 'ship' && text === undefined) { text = part; continue; }
+      // `ship` takes the update text, `agent` its action, and `search` any number of words.
+      if ((command === 'ship' || command === 'agent') && text === undefined) { text = part; continue; }
+      if (command === 'search') { text = text === undefined ? part : `${text} ${part}`; continue; }
       if (command) throw new Error(`Unexpected argument: ${part}`);
       command = part; continue;
     }
@@ -136,13 +148,19 @@ async function wizard(typeFlag?: string, ascii = false): Promise<SubmissionInput
     }
     if (step.id === 'media' && !(Array.isArray(input.payload.media) && input.payload.media.length && await confirm('Keep the saved media links?', true))) {
       const media: Payload[] = [];
-      print(null, false, ['Use a public HTTPS URL or a relative local file path, e.g. public/logo.png.']);
-      for (const [kind, limit] of [['LOGO', 1], ['COVER', 1], ['SCREENSHOT', schema.media.maxScreenshots], ['VIDEO', schema.media.maxVideos]] as const) {
+      const needed = schema.media.requiredForNewListings ?? [];
+      print(null, false, ['Images: a public HTTPS URL or a file in this folder, e.g. public/logo.png. Video: a YouTube link.']);
+      for (const [kind, limit] of [['LOGO', 1], ['SCREENSHOT', schema.media.maxScreenshots], ['VIDEO', schema.media.maxVideos]] as const) {
         for (let n = 0; n < limit && media.length < schema.media.maxItems; n++) {
-          const url = await ask(`${kind.toLowerCase()} URL or file${n ? ` ${n + 1}` : ''} (optional)`, kind === 'LOGO' ? detected.logoUrl : '');
-          if (!url || url === '-') break;
+          const required = n === 0 && needed.includes(kind);
+          const url = await ask(kind === 'VIDEO' ? 'video YouTube link (optional)' : `${kind.toLowerCase()} URL or file${n ? ` ${n + 1}` : ''}${required ? ' *' : ' (optional)'}`, kind === 'LOGO' && /\.(png|jpe?g|webp)$/i.test(detected.logoUrl) ? detected.logoUrl : '');
+          if (!url || url === '-') {
+            if (!required) break;
+            print(null, false, [`A new listing needs a ${kind.toLowerCase()}.`]); n--; continue;
+          }
+          if (kind === 'VIDEO' && !/^https:\/\/(?:www\.|m\.)?(?:youtube\.com|youtu\.be)\//i.test(url)) { print(null, false, ['Use a YouTube link. Video files are not uploaded.']); n--; continue; }
           const altText = await ask('Alt text / short description (optional)');
-          media.push(/^https:\/\//i.test(url) ? { mediaType: kind, sourceType: kind === 'VIDEO' && /(?:youtube\.com|youtu\.be)/.test(url) ? 'YOUTUBE' : 'EXTERNAL_URL', url, altText: altText || null, position: media.length } : { mediaType: kind, localPath: url, altText: altText || null, position: media.length });
+          media.push(/^https:\/\//i.test(url) ? { mediaType: kind, sourceType: kind === 'VIDEO' ? 'YOUTUBE' : 'EXTERNAL_URL', url, altText: altText || null, position: media.length } : { mediaType: kind, localPath: url, altText: altText || null, position: media.length });
         }
       }
       input.payload.media = media;
@@ -169,7 +187,7 @@ async function submit(flags: Flags): Promise<void> {
   if (flags.input && !flags['dry-run']) saveSubmission(String(flags.input), input);
   const root = String(flags['project-dir'] || process.cwd());
   const localFiles = reviewLocalMedia(input, root);
-  const validation = await validateSubmission(localFiles.length ? withoutLocalMedia(input) : input);
+  const validation = await validateSubmission(localFiles.length ? withoutLocalMedia(input) : input, localFiles.map(file => file.mediaType));
   if (guided) showOnboarding(4, input.type, Boolean(flags.ascii));
   if (flags['dry-run']) { print({ success: true, ...validation, submission: input, localFiles, uploadsPending: localFiles.length > 0 }, json, ['Fields validated; local files inspected without uploading. No listing or server draft was created.', JSON.stringify(input, null, 2)]); return; }
   if (!json) print(null, false, ['\nReview your submission', JSON.stringify(input, null, 2), ...(localFiles.length ? ['Local files will be uploaded after confirmation:', JSON.stringify(localFiles, null, 2)] : []), input.type === 'product' ? 'This product will be queued for review.' : 'The current website policy publishes agents and hackathon builds immediately.']);
@@ -182,17 +200,28 @@ async function submit(flags: Flags): Promise<void> {
   print({ success: true, ...result }, json, [String(result.message || 'Submitted.'), `Status: ${result.status}`, `${apiBase()}${result.href}`, `Dashboard: ${apiBase()}/dashboard`, 'Saved arcapush.json. Keep your submission contextId for safe retries.']);
 }
 
-async function status(json: boolean): Promise<void> {
+/** The listing a command is about: --listing TYPE:ID, or the one this folder is linked to. */
+function targetListing(flags: Flags): { type: ListingType; id: string } {
+  if (typeof flags.listing === 'string') {
+    const match = /^(product|agent|hackathon):([A-Za-z0-9_-]{1,128})$/.exec(flags.listing);
+    if (!match) throw new Error('--listing must be TYPE:ID, e.g. product:clx123. Run arcapush list to see yours.');
+    return { type: match[1] as ListingType, id: match[2] };
+  }
   const linked = readLinkedProduct();
-  if (!linked) throw new Error('No arcapush.json in this directory. Submit first.');
-  const result = await getListing(linked.type, linked.productId);
-  print(result, json, [String(result.name || linked.slug), `Status: ${result.status}`, String(result.url || ''), JSON.stringify(result.metrics || {}, null, 2)]);
+  if (!linked) throw new Error('No arcapush.json in this directory. Use --listing TYPE:ID. Run arcapush list to see yours.');
+  return { type: linked.type as ListingType, id: linked.productId };
+}
+
+async function status(flags: Flags): Promise<void> {
+  const target = targetListing(flags);
+  const result = await getListing(target.type, target.id);
+  print(result, Boolean(flags.json), [String(result.name || target.id), `Status: ${result.status}`, String(result.url || ''), JSON.stringify(result.metrics || {}, null, 2)]);
 }
 
 async function update(flags: Flags): Promise<void> {
   const linked = readLinkedProduct();
   if (!linked) throw new Error('No linked listing. Submit first.');
-  if (linked.type !== 'product') throw new Error(`Edit agents and hackathon builds at ${apiBase()}/dashboard. This release keeps CLI update limited to products.`);
+  if (linked.type !== 'product') throw new Error('arcapush update is for products. Use arcapush edit, which works for every listing.');
   if (!flags.input) throw new Error('Use --input update.json with only the product fields you intend to change.');
   const { readFileSync } = await import('node:fs');
   const body = JSON.parse(readFileSync(String(flags.input), 'utf8'));
@@ -203,6 +232,88 @@ async function update(flags: Flags): Promise<void> {
   print(result, Boolean(flags.json), ['Product updated.']);
 }
 
+async function list(json: boolean): Promise<void> {
+  const result = await request('/api/v1/cli/listings');
+  const listings = (Array.isArray(result.listings) ? result.listings : []) as Payload[];
+  print(result, json, listings.length
+    ? listings.flatMap(item => [`${item.name}  (${String(item.status).replace('_', ' ')})`, `  ${item.type}:${item.id}`, `  ${item.url}`])
+    : ['You have no listings yet. Run arcapush submit.']);
+}
+
+async function search(words: string | undefined, json: boolean): Promise<void> {
+  if (!words?.trim()) throw new Error('Say what to look for: arcapush search open source invoicing');
+  const result = await request(`/api/v1/cli/search?q=${encodeURIComponent(words.trim())}`, 'GET', undefined, false);
+  const results = (Array.isArray(result.results) ? result.results : []) as Payload[];
+  print(result, json, results.length
+    ? results.flatMap(item => [`${item.title}  (${[item.kind, item.category].filter(Boolean).join(', ')})`, `  ${item.summary ?? ''}`, `  ${item.url}`])
+    : ['Nothing matches. Try other words.']);
+}
+
+const EDIT_FLAGS = ['name', 'tagline', 'website', 'builder-name', 'builder-x'] as const;
+/** Changes any listing you own. The server shows every change before and after, and refuses if the listing changed in between. */
+async function edit(flags: Flags): Promise<void> {
+  const json = Boolean(flags.json);
+  const { type, id } = targetListing(flags);
+  let changes: Payload = {};
+  if (flags.input) {
+    const { readFileSync } = await import('node:fs');
+    const file: unknown = JSON.parse(readFileSync(String(flags.input), 'utf8'));
+    if (!file || typeof file !== 'object' || Array.isArray(file)) throw new Error('The changes file must be a JSON object with only the fields to change.');
+    changes = file as Payload;
+  }
+  const value = (key: typeof EDIT_FLAGS[number]) => flags[key] === '-' ? null : flags[key];
+  if (flags.name !== undefined) changes.name = value('name');
+  if (flags.tagline !== undefined) changes.tagline = value('tagline');
+  if (flags.website !== undefined) changes.links = { ...(changes.links as Payload | undefined), website: value('website') };
+  if (flags['builder-name'] !== undefined || flags['builder-x'] !== undefined) {
+    changes.builder = { ...(changes.builder as Payload | undefined), ...(flags['builder-name'] === undefined ? {} : { name: value('builder-name') }), ...(flags['builder-x'] === undefined ? {} : { x: value('builder-x') }) };
+  }
+  if (!Object.keys(changes).length) throw new Error(`Say what to change: ${EDIT_FLAGS.map(key => `--${key}`).join(', ')}, or --input changes.json for the rest (description, category, pricing, links, media).`);
+  const path = `/api/v1/cli/listings/${type}/${encodeURIComponent(id)}/edit`;
+  const checked = await request(path, 'POST', { action: 'validate', changes });
+  const review = (checked.review ?? {}) as Payload;
+  const lines = ((Array.isArray(review.changes) ? review.changes : []) as Payload[]).flatMap(change => [`${change.field}`, `  before: ${JSON.stringify(change.before)}`, `  after:  ${JSON.stringify(change.after)}`]);
+  if (flags['dry-run']) { print({ success: true, valid: true, review }, json, ['Checked. Nothing was saved.', ...lines]); return; }
+  if (!json) print(null, false, [`Changes to ${review.listing ?? id}:`, ...lines, String(review.publication ?? '')]);
+  if (!flags.yes) { interactive(); if (!await confirm('Save these changes?', false)) { print(null, json, ['Cancelled. Nothing was saved.']); return; } }
+  const result = await request(path, 'POST', { action: 'apply', changes, fingerprint: checked.fingerprint });
+  print(result, json, ['Saved.', String(review.url ?? '')]);
+}
+
+/** Gives an AI agent its own identity. Its key stays on this computer; a person claims it in their browser. */
+async function agent(action: string | undefined, flags: Flags): Promise<void> {
+  const json = Boolean(flags.json);
+  const id = typeof flags.agent === 'string' ? flags.agent : undefined;
+  const showClaim = (made: { id: string; name: string; claimUrl: string; claimExpiresAt: string }, first: string) => {
+    print({ success: true, ...made }, json, [first, 'Claim it in your browser. The link works once, for 24 hours. Give it to nobody else:', made.claimUrl, 'Asked for a code? Run arcapush agent code.']);
+    if (!json && !flags['no-browser'] && process.stdout.isTTY) { try { openUrl(made.claimUrl); } catch { /* URL already printed. */ } }
+  };
+  if (action === 'create') {
+    const given: Payload = { name: flags.name, purpose: flags.purpose, software: flags.software, homepage: flags.homepage };
+    if (!given.name || !given.purpose) {
+      if (json || flags.yes) throw new Error('--name and --purpose are required.');
+      interactive();
+      given.name ||= await ask('Agent name (2 to 60 characters)');
+      given.purpose ||= await ask('What is it for? (10 to 280 characters)');
+      given.software ??= await ask('What does it run on? (optional)');
+    }
+    const words = agentWords(given);
+    if (json && !flags.yes) throw new Error('--json needs --yes: creating an agent registers it on Arcapush.');
+    if (!flags.yes) {
+      print(null, false, ['This registers the agent on Arcapush:', JSON.stringify(words, null, 2), 'Its private key is made and kept on this computer.']);
+      interactive();
+      if (!await confirm('Create this agent?', true)) { print(null, false, ['Cancelled. Nothing was created.']); return; }
+    }
+    const made = await createAgent(words);
+    return showClaim(made, `Created ${made.name} (${made.id}).`);
+  }
+  if (action === 'claim') return showClaim(await agentClaimLink(id), 'A new claim link. The old one no longer works.');
+  if (action === 'code') { const made = await agentClaimCode(id); print({ success: true, ...made }, json, [`Code: ${made.code}`, 'Type it on the claim page. It works for five minutes. Do not share it.']); return; }
+  if (action === 'status') { const me = await agentStatus(id); print({ success: true, ...me }, json, [`${me.name}  ${me.id}`, me.owner ? `Owner: ${me.owner}. Handle: @${me.handle}` : 'Not claimed yet. Run arcapush agent claim.', `Level: ${me.level}. ${me.callsPerDay} calls a day, ${me.listingsPerDay} prepared listings a day.`]); return; }
+  if (action === 'list') { const agents = savedAgents(); print({ success: true, agents }, json, agents.length ? agents.map(item => `${item.id}  ${item.name}`) : ['No agent is saved on this computer. Create one: arcapush agent create']); return; }
+  throw new Error('Use arcapush agent create, claim, code, status or list.');
+}
+
 const SHIP_MAX = 500;
 /** Posts a short update to the public ship log of a published listing you own. */
 async function ship(text: string | undefined, flags: Flags): Promise<void> {
@@ -210,16 +321,7 @@ async function ship(text: string | undefined, flags: Flags): Promise<void> {
   const body = (text ?? '').trim();
   if (!body) throw new Error('Write the update: arcapush ship "Shipped dark mode."');
   if (body.length > SHIP_MAX) throw new Error(`A ship-log post is at most ${SHIP_MAX} characters (this one is ${body.length}).`);
-  let type: string; let id: string;
-  if (typeof flags.listing === 'string') {
-    const match = /^(product|agent|hackathon):([A-Za-z0-9_-]{1,128})$/.exec(flags.listing);
-    if (!match) throw new Error('--listing must be TYPE:ID, e.g. product:clx123.');
-    [, type, id] = match;
-  } else {
-    const linked = readLinkedProduct();
-    if (!linked) throw new Error('No arcapush.json in this directory. Use --listing TYPE:ID.');
-    type = linked.type; id = linked.productId;
-  }
+  const { type, id } = targetListing(flags);
   const link = typeof flags.link === 'string' ? flags.link : undefined;
   if (link && !/^https:\/\//i.test(link)) throw new Error('--link must be an https:// URL.');
   const draft = { type, id, body, ...(link ? { link } : {}) };
@@ -300,13 +402,17 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     print({ success: true, revoked, environmentToken: Boolean(process.env.ARCAPUSH_TOKEN) }, json, ['Local credentials removed.', revoked ? 'Server token revoked.' : `Server revocation failed. Revoke the session at ${apiBase()}/dashboard/cli.`, ...(process.env.ARCAPUSH_TOKEN ? ['Unset ARCAPUSH_TOKEN in your environment.'] : [])]); return;
   }
   if (command === 'submit') return submit(flags);
-  if (command === 'status') return status(json);
+  if (command === 'status') return status(flags);
+  if (command === 'list') return list(json);
+  if (command === 'search') return search(text, json);
+  if (command === 'edit') return edit(flags);
+  if (command === 'agent') return agent(text, flags);
   if (command === 'update') return update(flags);
   if (command === 'ship') return ship(text, flags);
   if (command === 'feature') return feature(flags);
   if (command === 'open') {
-    const linked = readLinkedProduct();
-    const result = linked ? await getListing(linked.type, linked.productId) : {};
+    const target = flags.listing || readLinkedProduct() ? targetListing(flags) : null;
+    const result = target ? await getListing(target.type, target.id) : {};
     const url = String(result.url || `${apiBase()}/dashboard`);
     print({ url }, json, [url]); if (!json) { try { openUrl(url); } catch { /* URL already printed. */ } } return;
   }

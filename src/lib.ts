@@ -9,7 +9,7 @@ import { createInterface } from "node:readline/promises";
 import { stdin as input, stdout as output } from "node:process";
 
 export const DEFAULT_API = "https://arcapush.com";
-export const CLI_VERSION = "0.4.2";
+export const CLI_VERSION = "0.5.0";
 
 export type JsonMode = boolean;
 

@@ -5,14 +5,17 @@ import { constants, openSync, closeSync, fstatSync, readFileSync, realpathSync }
 import { basename, isAbsolute, relative, resolve, sep } from 'node:path';
 import { request, type Payload, type SubmissionInput } from './submissions.js';
 
+const IMAGE_MAX_BYTES = 8 * 1024 * 1024;
+/** What a listing can hold. The server enforces the same; checking here saves an upload. A COVER is an older name for a screenshot. */
+const MAX_SCREENSHOTS = 4;
+const isScreenshot = (type: unknown) => type === 'SCREENSHOT' || type === 'COVER';
+
 export interface LocalMediaReview { position: number; localPath: string; mediaType: string; contentType: string; size: number; sha256: string }
 function mime(bytes: Buffer): string {
   if (bytes.subarray(0, 8).equals(Buffer.from([137,80,78,71,13,10,26,10]))) return 'image/png';
   if (bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) return 'image/jpeg';
   if (bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP') return 'image/webp';
-  if (bytes.toString('ascii', 4, 8) === 'ftyp') return 'video/mp4';
-  if (bytes.subarray(0, 4).equals(Buffer.from([26,69,223,163]))) return 'video/webm';
-  throw new Error('Local media must be JPEG, PNG, WebP, MP4 or WebM. SVG and arbitrary documents are not uploaded.');
+  throw new Error('Local images must be JPEG, PNG or WebP. SVG, video files and documents are not uploaded.');
 }
 function localFile(root: string, localPath: string): Buffer {
   if (!localPath || isAbsolute(localPath) || localPath.split(/[\\/]/).some(part => part.startsWith('.'))) throw new Error('Use a relative media path without hidden files or parent traversal.');
@@ -23,7 +26,7 @@ function localFile(root: string, localPath: string): Buffer {
   const fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW || 0));
   try {
     const stat = fstatSync(fd);
-    if (!stat.isFile() || stat.size <= 0 || stat.size > 50 * 1024 * 1024) throw new Error('Media must be a regular file of at most 50 MiB.');
+    if (!stat.isFile() || stat.size <= 0 || stat.size > IMAGE_MAX_BYTES) throw new Error('Images must be regular files of at most 8 MiB.');
     return readFileSync(fd);
   } finally { closeSync(fd); }
 }
@@ -32,18 +35,16 @@ export function reviewLocalMedia(input: SubmissionInput, root?: string): LocalMe
   const local = media.filter(item => typeof item?.localPath === 'string');
   if (!local.length) return [];
   if (!root) throw new Error('Local media access is disabled. Configure arcapush mcp --project-dir /absolute/project/path first.');
-  if (media.length > 8) throw new Error('At most eight media items are allowed.');
-  for (const [kind, limit] of Object.entries({ LOGO: 1, COVER: 1, SCREENSHOT: 6, VIDEO: 2 })) {
-    if (media.filter(item => item.mediaType === kind).length > limit) throw new Error(`Too many ${kind} media items (maximum ${limit}).`);
-  }
+  if (media.filter(item => item?.mediaType === 'LOGO').length > 1) throw new Error('Add one logo.');
+  if (media.filter(item => isScreenshot(item?.mediaType)).length > MAX_SCREENSHOTS) throw new Error(`Add at most ${MAX_SCREENSHOTS} screenshots.`);
+  if (media.filter(item => item?.mediaType === 'VIDEO').length > 1) throw new Error('Add at most one video.');
   return media.flatMap((item, position) => {
     if (typeof item?.localPath !== 'string') return [];
     if (item.url || item.storagePath) throw new Error('Choose localPath or a public URL for a media item, not both.');
-    if (!['LOGO', 'COVER', 'SCREENSHOT', 'VIDEO'].includes(String(item.mediaType))) throw new Error('Invalid mediaType.');
+    if (item.mediaType === 'VIDEO') throw new Error('Add the video as a YouTube link. Video files are not uploaded.');
+    if (item.mediaType !== 'LOGO' && !isScreenshot(item.mediaType)) throw new Error('mediaType must be LOGO, SCREENSHOT or VIDEO.');
     const bytes = localFile(root, item.localPath);
     const contentType = mime(bytes);
-    if ((item.mediaType === 'VIDEO') !== contentType.startsWith('video/')) throw new Error('The file contents do not match the selected media slot.');
-    if (contentType.startsWith('image/') && bytes.length > 8 * 1024 * 1024) throw new Error('Images must be at most 8 MiB.');
     return [{ position, localPath: item.localPath, mediaType: String(item.mediaType), contentType, size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') }];
   });
 }

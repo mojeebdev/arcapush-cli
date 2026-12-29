@@ -50,7 +50,7 @@ class API(BaseHTTPRequestHandler):
                 {"key": "name", "label": "Name", "step": "basics", "required": True},
                 {"key": "founderName", "label": "Builder name", "step": "builder", "required": True},
             ]}
-        self.reply({"contractVersion": 1, "types": types, "media": {"maxItems": 8, "maxScreenshots": 1, "maxVideos": 1}})
+        self.reply({"contractVersion": 1, "types": types, "media": {"maxItems": 6, "maxScreenshots": 1, "maxVideos": 1, "requiredForNewListings": ["LOGO", "SCREENSHOT"]}})
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
@@ -129,9 +129,19 @@ try:
                 terminal.send(keys)
                 terminal.expect("Name *:")
                 terminal.send(b"Demo build\r")
-                for media in ["logo", "cover", "screenshot", "video"]:
-                    terminal.expect(f"{media} URL or file (optional):")
+                terminal.expect("logo URL or file *:")
+                terminal.send(b"\r")
+                terminal.expect("A new listing needs a logo.")
+                for media in ["logo", "screenshot"]:
+                    terminal.expect(f"{media} URL or file *:")
+                    terminal.send(f"https://example.com/{media}.png\r".encode())
+                    terminal.expect("Alt text / short description (optional):")
                     terminal.send(b"\r")
+                terminal.expect("video YouTube link (optional):")
+                terminal.send(b"demo.mp4\r")
+                terminal.expect("Video files are not uploaded.")
+                terminal.expect("video YouTube link (optional):")
+                terminal.send(b"\r")
                 if kind == "agent":
                     terminal.expect("Add optional agent passport details?")
                     terminal.send(b"n\r")
@@ -140,6 +150,7 @@ try:
                 terminal.expect("Submit this listing to Arcapush?")
                 draft = json.loads((directory / ".arcapush-submission.json").read_text())
                 assert draft["type"] == kind
+                assert [item["mediaType"] for item in draft["payload"]["media"]] == ["LOGO", "SCREENSHOT"]
                 assert not any(call[2] and call[2].get("action") == "submit" for call in CALLS)
                 terminal.send(b"n\r")
                 terminal.expect("Cancelled. Your local draft is saved.")

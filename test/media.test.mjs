@@ -28,8 +28,16 @@ test('hidden files, traversal, absolute paths and symlink escapes are rejected',
 });
 test('file contents, media slot and size are checked instead of trusting an extension', () => {
   writeFileSync(join(root, 'fake.png'), 'secret source text'); const value = input(); value.payload.media[0].localPath = 'fake.png'; assert.throws(() => reviewLocalMedia(value, root), /JPEG/);
-  const video = input(); video.payload.media[0].mediaType = 'VIDEO'; assert.throws(() => reviewLocalMedia(video, root), /slot/);
+  const video = input(); video.payload.media[0].mediaType = 'VIDEO'; assert.throws(() => reviewLocalMedia(video, root), /YouTube link/);
   writeFileSync(join(root, 'large.png'), Buffer.concat([png, Buffer.alloc(8 * 1024 * 1024)])); const large = input(); large.payload.media[0].localPath = 'large.png'; assert.throws(() => reviewLocalMedia(large, root), /8 MiB/);
+});
+test('the limits are the server\'s: one logo, four screenshots, one video', () => {
+  const shot = n => ({ mediaType: 'SCREENSHOT', url: `https://example.com/${n}.png` });
+  const withMedia = extra => { const value = input(); value.payload.media.push(...extra); return value; };
+  assert.equal(reviewLocalMedia(withMedia([1, 2, 3, 4].map(shot)), root).length, 1);
+  assert.throws(() => reviewLocalMedia(withMedia([1, 2, 3, 4, 5].map(shot)), root), /at most 4 screenshots/);
+  assert.throws(() => reviewLocalMedia(withMedia([{ mediaType: 'COVER', url: 'https://example.com/c.png' }, ...[1, 2, 3, 4].map(shot)]), root), /at most 4/, 'a cover is a screenshot');
+  assert.throws(() => reviewLocalMedia(withMedia([{ mediaType: 'LOGO', url: 'https://example.com/l.png' }]), root), /one logo/);
 });
 test('a file changed after review cannot be uploaded', async () => {
   const value = input(); const review = reviewLocalMedia(value, root); writeFileSync(join(root, 'logo.png'), Buffer.concat([png, Buffer.from('changed')]));
