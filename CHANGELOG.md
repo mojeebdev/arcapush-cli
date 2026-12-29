@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+Documentation only. No change to commands or tools.
+
+### Changed
+
+- Media limits match what Arcapush accepts: one logo, up to four screenshots and one YouTube video. Video files are not accepted.
+- The tool list includes the hosted server's `arcapush_search`.
+- `server.json` is at 0.6.0, the website's version, and links to the new docs.
+
 ## 0.4.2 — 2026-12-28
 
 Documentation release. No change to commands or tools.
