@@ -7,6 +7,15 @@
     "problemStatement": "Replace this with the specific problem your product solves and who it helps.",
     "website": "https://example.com",
     "founderName": "Your Public Name",
-    "media": []
+    "media": [
+      {
+        "mediaType": "LOGO",
+        "url": "https://example.com/logo.png"
+      },
+      {
+        "mediaType": "SCREENSHOT",
+        "url": "https://example.com/screenshot.png"
+      }
+    ]
   }
 }

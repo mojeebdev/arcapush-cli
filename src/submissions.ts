@@ -11,7 +11,7 @@ export interface Field { key: string; label: string; step: string; required?: bo
 export interface SubmissionSchema {
   contractVersion: number;
   types: Record<ListingType, { steps: Array<{ id: string; label: string; hint: string }>; categories: string[]; fields: Field[] }>;
-  media: { maxItems: number; maxScreenshots: number; maxVideos: number };
+  media: { maxItems: number; maxScreenshots: number; maxVideos: number; requiredForNewListings?: string[] };
 }
 
 export class ApiError extends Error {
@@ -75,8 +75,9 @@ export function saveSubmission(path: string, input: SubmissionInput): void {
   writeFileSync(path, `${JSON.stringify(input, null, 2)}\n`, { mode: 0o600 });
 }
 
-export function validateSubmission(input: SubmissionInput): Promise<Payload> {
-  return request("/api/v1/cli/submissions", "POST", { ...input, action: "validate" });
+/** `pendingMedia` names the images still on this computer, so the check before the upload counts them. */
+export function validateSubmission(input: SubmissionInput, pendingMedia: string[] = []): Promise<Payload> {
+  return request("/api/v1/cli/submissions", "POST", { ...input, action: "validate", ...(pendingMedia.length ? { pendingMedia } : {}) });
 }
 
 export function sendSubmission(input: SubmissionInput): Promise<Payload> {

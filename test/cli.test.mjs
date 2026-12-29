@@ -20,6 +20,7 @@ const server = createServer(async (req, res) => {
   calls.push({ path: req.url, method: req.method, body, auth: req.headers.authorization });
   res.setHeader('content-type', 'application/json');
   if (req.url === '/api/v1/cli/submissions' && req.method === 'GET') return res.end(JSON.stringify({ contractVersion: 1, types: {}, media: {} }));
+  if (req.url?.startsWith('/api/v1/cli/search?q=')) { assert.equal(req.headers.authorization, undefined, 'search needs no account'); return res.end(JSON.stringify({ query: 'x', count: 1, results: [{ kind: 'product', title: 'Billable\u001b[2J', summary: 'Invoicing', category: 'Finance', url: 'https://arcapush.com/startup/finance/billable' }] })); }
   if (req.url === '/api/v1/cli/not-here') { res.statusCode = 404; res.setHeader('content-type', 'text/html'); return res.end('<!doctype html><title>404</title>'); }
   if (req.headers.authorization === 'Bearer apc_revoked') { res.statusCode = 401; return res.end('{"error":"Unauthorized","code":"token_invalid"}'); }
   if (req.headers.authorization !== 'Bearer apc_test') { res.statusCode = 401; return res.end('{"error":"Unauthorized"}'); }
@@ -43,6 +44,13 @@ const server = createServer(async (req, res) => {
     if (body.action === 'prepare') { res.statusCode = 402; return res.end(JSON.stringify({ review: { listing: 'Test build', package: 'Featured', priceUsd: 49 }, paymentRequired })); }
     if (!body.payment) { res.statusCode = 402; return res.end(JSON.stringify({ paymentRequired })); }
     res.statusCode = 201; return res.end(JSON.stringify({ success: true, campaignId: 'camp-1', settlement: { transaction: '0xabc', network: 'eip155:8453' } }));
+  }
+  if (req.url === '/api/v1/cli/listings') return res.end(JSON.stringify({ success: true, count: 1, listings: [{ type: 'agent', id: 'abc_123', name: 'Test build', tagline: 'x', status: 'pending_review', url: 'https://arcapush.com/agents/test-build' }] }));
+  if (req.url === '/api/v1/cli/agents') return res.end(JSON.stringify({ success: true, open: true, count: 0, agents: [], listingsWaiting: 0 }));
+  if (req.url?.endsWith('/edit')) {
+    if (body.action === 'validate') return res.end(JSON.stringify({ success: true, valid: true, fingerprint: 'f'.repeat(64), review: { listing: 'Test build', url: 'https://arcapush.com/test-build', publication: 'Live at once.', changes: Object.entries(body.changes).map(([field, after]) => ({ field, before: 'old', after })) } }));
+    if (body.fingerprint !== 'f'.repeat(64)) { res.statusCode = 409; return res.end('{"error":"This listing changed.","code":"listing_changed"}'); }
+    return res.end(JSON.stringify({ success: true, applied: true }));
   }
   if (body?.action === 'validate') return res.end(JSON.stringify({ valid: true, contextId: body.contextId }));
   if (body?.action === 'submit') return res.end(JSON.stringify({ success: true, id: 'test-id', slug: 'test-build', type: body.type, status: body.type === 'product' ? 'pending_review' : 'published', href: '/test-build', message: 'Received.' }));
@@ -142,7 +150,7 @@ test('MCP performs a real stdio handshake and prepare/approve/submit flow', asyn
   const client = new Client({ name: 'arcapush-test', version: '1.0.0' });
   try {
     await client.connect(transport);
-    const list = await client.listTools(); assert.equal(list.tools.length, 6);
+    const list = await client.listTools(); assert.equal(list.tools.length, 12);
     assert.equal(list.tools.find(x => x.name === 'arcapush_submit').annotations.readOnlyHint, false);
     const reviewResult = await client.callTool({ name: 'arcapush_prepare_submission', arguments: input('agent') });
     assert.ok(!reviewResult.isError, JSON.stringify(reviewResult));
@@ -288,5 +296,42 @@ test('MCP get featured by card returns a checkout link for the person and never 
     const status = await client.callTool({ name: 'arcapush_get_featured', arguments: { action: 'status', reference: result.reference } });
     assert.ok(!status.isError); assert.equal(JSON.parse(status.content[0].text).status, 'checkout_pending');
     assert.equal((await client.callTool({ name: 'arcapush_get_featured', arguments: { action: 'purchase', confirmationId, confirmed: true, acceptance } })).isError, true, 'a review is used once');
+  } finally { await client.close(); }
+});
+test('list, search, status and edit work for any listing type; nothing is saved without a yes', async () => {
+  const list = await run(['list']); assert.match(list.stdout, /agent:abc_123/); assert.match(list.stdout, /pending review/);
+  const found = await run(['search', 'open', 'source', 'invoicing']);
+  assert.equal(calls.at(-1).path, '/api/v1/cli/search?q=open%20source%20invoicing'); assert.ok(!found.stdout.includes('\x1b'), 'a listing cannot control the terminal');
+  await run(['status', '--listing', 'agent:abc_123', '--json']); assert.equal(calls.at(-1).path, '/api/v1/cli/listings/agent/abc_123');
+  const before = calls.length;
+  const dry = await run(['edit', '--listing', 'product:abc_123', '--builder-name', 'New team', '--builder-x', '-', '--dry-run', '--json']);
+  assert.equal(dry.code, 0, dry.stderr); assert.equal(calls.length, before + 1);
+  assert.deepEqual(calls.at(-1).body, { action: 'validate', changes: { builder: { name: 'New team', x: null } } });
+  const unapproved = await run(['edit', '--listing', 'product:abc_123', '--tagline', 'Ship more']);
+  assert.equal(unapproved.code, 1); assert.match(unapproved.stdout, /before: "old"/); assert.ok(!calls.some(call => call.body?.action === 'apply'));
+  await run(['edit', '--listing', 'product:abc_123', '--tagline', 'Ship more', '--yes', '--json']);
+  assert.deepEqual(calls.at(-1).body, { action: 'apply', changes: { tagline: 'Ship more' }, fingerprint: 'f'.repeat(64) });
+  assert.match((await run(['edit', '--listing', 'product:abc_123'])).stderr, /Say what to change/);
+});
+test('images on this computer are named in the check before the upload', async () => {
+  writeFileSync(join(temp, 'logo.png'), Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), Buffer.alloc(32)]));
+  const data = input('product'); data.payload.media = [{ mediaType: 'LOGO', localPath: 'logo.png' }, { mediaType: 'SCREENSHOT', localPath: 'logo.png' }];
+  const file = join(temp, 'local.json'); writeFileSync(file, JSON.stringify(data));
+  const result = await run(['submit', '--input', file, '--dry-run', '--json']); assert.equal(result.code, 0, result.stdout);
+  assert.deepEqual(calls.at(-1).body.pendingMedia, ['LOGO', 'SCREENSHOT']); assert.deepEqual(calls.at(-1).body.payload.media, []);
+});
+test('local MCP edits, posts and lists like the hosted server, only after approval', async () => {
+  const client = new Client({ name: 'parity', version: '1' });
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [cli, 'mcp', '--local'], env }));
+  try {
+    const call = async (name, args = {}) => { const answer = await client.callTool({ name, arguments: args }); return { error: answer.isError === true, ...JSON.parse(answer.content[0].text) }; };
+    assert.equal((await call('arcapush_my_listings')).listings[0].id, 'abc_123'); assert.equal((await call('arcapush_my_agents')).count, 0); assert.equal((await call('arcapush_search', { query: 'invoicing' })).count, 1);
+    const applied = () => calls.filter(call => call.body?.action === 'apply').length; const before = applied();
+    const edit = await call('arcapush_edit_listing', { action: 'prepare', listingType: 'product', listingId: 'abc_123', changes: { builder: { name: 'New team' } } });
+    assert.ok((await call('arcapush_edit_listing', { action: 'apply', confirmationId: edit.confirmationId })).error); assert.equal(applied(), before);
+    assert.equal((await call('arcapush_edit_listing', { action: 'apply', confirmationId: edit.confirmationId, confirmed: true })).applied, true); assert.equal(applied(), before + 1);
+    const post = await call('arcapush_ship_update', { action: 'prepare', listingType: 'product', listingId: 'abc_123', body: 'Shipped it.' });
+    assert.ok((await call('arcapush_edit_listing', { action: 'apply', confirmationId: post.confirmationId, confirmed: true })).error, 'a post confirmation cannot apply an edit');
+    assert.equal((await call('arcapush_ship_update', { action: 'post', confirmationId: post.confirmationId, confirmed: true })).id, 'post-1');
   } finally { await client.close(); }
 });

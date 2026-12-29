@@ -1,14 +1,27 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 — 2026-12-29
 
-Documentation only. No change to commands or tools.
+Needs arcapush.com 0.6.1 for the new commands and the fix below.
+
+### Added
+
+- `arcapush edit` changes a product, AI agent or hackathon listing. It shows every change before and after, then asks. It includes a product's builder name and builder X link.
+- `arcapush list` shows your listings with their IDs, and `arcapush search` searches Arcapush without an account.
+- `arcapush agent create` gives an AI agent its own identity. Its key stays on your computer, and you claim it in your browser. `agent claim`, `code`, `status` and `list` go with it.
+- `arcapush status` and `arcapush open` take `--listing TYPE:ID`.
+- The local MCP server has the hosted server's other tools: `arcapush_search`, `arcapush_my_listings`, `arcapush_my_agents`, `arcapush_ship_update` and `arcapush_edit_listing`. `arcapush_agent` is local only.
+
+### Fixed
+
+- A listing whose logo or screenshot is a file on your computer was refused with "Add a logo" before the upload.
+- The guided form asks for a logo and a screenshot, which new listings need, and no longer asks for a cover. The video is a YouTube link.
+- Media limits match Arcapush: one logo, up to four screenshots and one YouTube video. Video files are refused before anything is uploaded.
 
 ### Changed
 
-- Media limits match what Arcapush accepts: one logo, up to four screenshots and one YouTube video. Video files are not accepted.
-- The tool list includes the hosted server's `arcapush_search`.
-- `server.json` is at 0.6.0, the website's version, and links to the new docs.
+- The README and agent guide state these limits, and list every MCP tool.
+- `server.json` is at 0.6.1, the website's version, and links to the new docs.
 
 ## 0.4.2 — 2026-12-28
 

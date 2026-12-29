@@ -3,7 +3,7 @@
   "name": "io.github.mojeebdev/arcapush",
   "title": "Arcapush",
   "description": "List and manage your products and AI agents on Arcapush, with your approval on every write.",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "websiteUrl": "https://docs.arcapush.com/ai-assistants",
   "repository": {
     "url": "https://github.com/mojeebdev/arcapush-cli",

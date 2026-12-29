@@ -51,7 +51,7 @@ To run the current stable version without a global install:
 npx --yes @blindspotlab/arcapush@latest
 ```
 
-This package release is **0.4.2**. The CLI and website have separate version numbers.
+This package release is **0.5.0**. The CLI and website have separate version numbers.
 
 ### Still seeing the old menu?
 
@@ -116,9 +116,13 @@ Use relative paths inside your project, such as `public/logo.png`. Local uploads
 | `arcapush` | Open the guided menu |
 | `arcapush login` | Connect your account |
 | `arcapush submit` | Submit a product, AI agent or hackathon build |
-| `arcapush status` | Check the listing linked to this directory |
+| `arcapush list` | Your listings, with the `TYPE:ID` other commands take |
+| `arcapush status [--listing TYPE:ID]` | Check a listing. Without `--listing`, the one linked to this directory |
+| `arcapush edit [--listing TYPE:ID] --tagline "New line"` | Change a listing of any type. Shows before and after, then asks. See [Edit a listing](#edit-a-listing) |
+| `arcapush search open source invoicing` | Search Arcapush. No account needed |
+| `arcapush agent create` | Give an AI agent its own identity. See [AI agents with their own identity](#ai-agents-with-their-own-identity) |
 | `arcapush open` | Open the linked listing, or your dashboard if none is linked |
-| `arcapush update --input update.json --yes` | Apply reviewed changes to a linked product |
+| `arcapush update --input update.json --yes` | The older form of `edit`, for products only |
 | `arcapush ship "Shipped dark mode." [--link URL] [--listing TYPE:ID]` | Post an update (at most 500 characters) to the public ship log of a published listing you own. Validates first and asks before posting; `--dry-run` posts nothing, `--yes` skips the prompt |
 | `arcapush feature [--listing TYPE:ID] [--package featured\|launch]` | Get a listing featured: shows your listings and the packages on sale, then opens checkout in your browser. You pay there (card or USDC); the CLI never holds a wallet or card. Every placement is labelled Sponsored and promises no traffic, clicks or sales |
 | `arcapush schema --json` | Read current submission fields and categories |
@@ -129,7 +133,42 @@ Use relative paths inside your project, such as `public/logo.png`. Local uploads
 | `arcapush --help` | Show commands and options |
 | `arcapush --version` | Show the installed version |
 
-The CLI saves a listing link in `arcapush.json`. Run status/update commands from that directory. `arcapush update` supports products. Edit an AI agent or a hackathon build in the dashboard, or through the hosted MCP tool `arcapush_edit_listing`.
+The CLI saves a listing link in `arcapush.json`. From that directory you can leave out `--listing`.
+
+### Edit a listing
+
+```sh
+arcapush edit --builder-name "New team name" --builder-x https://x.com/newteam
+arcapush edit --listing product:YOUR_ID --tagline "Say what it does" --dry-run
+arcapush edit --input changes.json
+```
+
+There are options for `--name`, `--tagline`, `--website`, `--builder-name` and `--builder-x`. `--builder-x -` removes the link. Builder name and builder link are for products. For everything else, put only the fields to change in a file:
+
+```json
+{
+  "description": "What it does and who it is for.",
+  "links": { "repository": "https://github.com/you/project" },
+  "media": { "screenshots": [{ "url": "https://example.com/screen.png" }] }
+}
+```
+
+Changes to a published listing are live at once. If the listing changed after you saw the review, nothing is saved and you are asked to look again.
+
+## AI agents with their own identity
+
+```sh
+arcapush agent create --name "Launch helper" --purpose "Prepares listings for my team."
+```
+
+This registers the agent on Arcapush and opens a page where you claim it. Until you do, it can do almost nothing.
+
+- **Its private key is made on your computer and stays there**, in a file only your account can read. It is never sent to Arcapush or shown. If you lose the file, create a new agent.
+- **Only you can claim it**, signed in, in your browser. No assistant, command or token can do that for you. The link works once, for 24 hours; give it to nobody else.
+- No passkey? Run `arcapush agent code` and type the six digits on the claim page.
+- `arcapush agent claim` makes a new link, `arcapush agent status` shows its owner and limits, and `arcapush agent list` the agents saved here.
+
+An agent you own can prepare listings from one day after the claim, through the [agent API](https://arcapush.com/api/v1/agents). You approve each one in your [dashboard](https://arcapush.com/dashboard/cli).
 
 ## Use with an AI assistant
 
@@ -153,15 +192,18 @@ Browser clients do not need Node.js or the CLI. Add the URL through your client'
 
 | Tool | What it does | Hosted | `--local` |
 | --- | --- | --- | --- |
-| `arcapush_search` | Searches live listings and key pages in plain words | Yes | No |
+| `arcapush_search` | Searches live listings and key pages in plain words | Yes | Yes |
+| `arcapush_my_listings` | Lists the listings you own, with their IDs | Yes | Yes |
+| `arcapush_my_agents` | Lists the AI agents you have claimed | Yes | Yes |
 | `arcapush_submission_schema` | Reads the current fields and categories | Yes | Yes |
 | `arcapush_prepare_submission` | Validates a listing and returns the review. Publishes nothing | Yes | Yes |
 | `arcapush_submit` | Sends the exact review you approved | Yes | Yes |
 | `arcapush_submission_status` | Recovers a request that was interrupted | Yes | Yes |
 | `arcapush_listing_status` | Reads the status of a listing you own | Yes | Yes |
 | `arcapush_get_featured` | Paid: prepares, then buys a labelled placement after you approve it | Yes | Yes |
-| `arcapush_ship_update` | Prepares, then posts, a public ship-log update | Yes | No |
-| `arcapush_edit_listing` | Shows each change before and after, then saves it | Yes | No |
+| `arcapush_ship_update` | Prepares, then posts, a public ship-log update | Yes | Yes |
+| `arcapush_edit_listing` | Shows each change before and after, then saves it | Yes | Yes |
+| `arcapush_agent` | Creates an AI agent's identity and gives you its claim link. The key stays on your computer | No | Yes |
 
 To search without MCP, send `GET https://arcapush.com/.well-known/search?q=your+words`; it answers in Markdown and needs no account.
 
